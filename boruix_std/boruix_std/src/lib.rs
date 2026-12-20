@@ -74,6 +74,25 @@ pub fn args() -> libsys::Words<'static> {
     }
 }
 
+/// **POSIX 风格**参数（`argv[0]` = 程序名，其后是拆词后的参数）。
+///
+/// 与 [`args`] 的区别（这不是小事）：
+/// - [`args`] 是**入口块原样**——`argv[0]` 是整条命令行，无命令行时是**空**迭代器；
+/// - 本函数是 **POSIX 语义**——恒有第一项（程序名），与 C 程序拿到的 argv **逐字段一致**。
+///
+/// 两者由 libsys 的同一份实现（`libsys::posix_argv`）产出，C 桥也调它——
+/// 所以「同一个程序用 C 写和用 Rust 写，argv 一样」这件事有单点保证。
+///
+/// `std::env::args()` 移植时应基于本函数，而不是 [`args`]。
+pub fn args_posix() -> libsys::PosixArgvIter<'static> {
+    let argc = ENTRY_ARGC.load(Ordering::Acquire);
+    let argv = ENTRY_ARGV.load(Ordering::Acquire) as *const *const u8;
+    // SAFETY: 同 [`cmdline`]——指针由入口属性宏写入，指向进程初始栈上的入口块，
+    // 生命周期覆盖整个进程。
+    let pa: libsys::PosixArgv<'static> = unsafe { libsys::posix_argv(argc, argv) };
+    pa.iter()
+}
+
 /// 时间：单调时钟与休眠。
 pub use libsys::{now, sleep};
 
