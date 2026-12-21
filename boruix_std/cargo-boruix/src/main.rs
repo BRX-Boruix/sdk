@@ -52,7 +52,10 @@ fn main() {
     };
     let sysroot = PathBuf::from(sysroot);
     // 规范三元组名（3P2-4）：RUST_TARGET_PATH 指向 sysroot，cargo/rustc 在那里按名查找。
-    let json = sysroot.join("x86_64-unknown-boruix.json");
+    // 优先使用 **std 兼容目标**（os=linux/env=musl/family=unix）：std 需要它的 cfg 分派，
+    // 用 native 目标（os=boruix）会得到 "none of the predicates in this cfg_select"。
+    let std_json = sysroot.join("x86_64-unknown-boruix-std.json");
+    let json = if std_json.is_file() { std_json } else { sysroot.join("x86_64-unknown-boruix.json") };
     let ld = sysroot.join("lib").join("linker.ld");
     if !json.is_file() || !ld.is_file() {
         die(&format!("sysroot 不完整：缺 {} 或 {}", json.display(), ld.display()));
@@ -69,10 +72,10 @@ fn main() {
         // rustc 加载**自定义**目标规格要求该旗标（实测报错 "custom targets are unstable and
         // require -Zunstable-options"）。
         "-Zunstable-options".to_string(),
-        "-Zcrate-attr=no_std".to_string(),
-        "-Zcrate-attr=no_main".to_string(),
         "-Ztls-model=local-exec".to_string(),
         format!("-Clink-arg=-T{}", ld.display()),
+        // std 需要的 C ABI 兼容层与入口（在 sysroot/libstd-compat，独立于 C 用的 libc.a）
+        format!("-L{}", sysroot.join("libstd-compat").display()),
     ];
     let toml_list = flags
         .iter()
@@ -88,7 +91,7 @@ fn main() {
     // 选项（必须在子命令后）——实测放在子命令前会报 `unexpected argument '--target' found`。
     // 按名使用自定义目标：RUST_TARGET_PATH 指向 sysroot（按名时不需要 -Zjson-target-spec）。
     cmd.env("RUST_TARGET_PATH", &sysroot);
-    cmd.args(["-Z", "build-std=core,alloc"]);
+    cmd.args(["-Z", "build-std=std,panic_abort"]);
     cmd.arg("--config").arg(cfg);
     let Some((sub, tail)) = forwarded.split_first() else {
         die("缺少子命令（例如 `cargo boruix build`）");

@@ -28,5 +28,6 @@
     "kind": "inline"
   },
   "static-position-independent-executables": false,
-  "target-pointer-width": 64
+  "target-pointer-width": 64,
+  "has-thread-local": true
 }
