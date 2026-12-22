@@ -55,7 +55,8 @@ fn main() {
     // 优先使用 **std 兼容目标**（os=linux/env=musl/family=unix）：std 需要它的 cfg 分派，
     // 用 native 目标（os=boruix）会得到 "none of the predicates in this cfg_select"。
     let std_json = sysroot.join("x86_64-unknown-boruix-std.json");
-    let json = if std_json.is_file() { std_json } else { sysroot.join("x86_64-unknown-boruix.json") };
+    let used_std_target = std_json.is_file();
+    let json = if used_std_target { std_json } else { sysroot.join("x86_64-unknown-boruix.json") };
     let ld = sysroot.join("lib").join("linker.ld");
     if !json.is_file() || !ld.is_file() {
         die(&format!("sysroot 不完整：缺 {} 或 {}", json.display(), ld.display()));
@@ -91,7 +92,19 @@ fn main() {
     // 选项（必须在子命令后）——实测放在子命令前会报 `unexpected argument '--target' found`。
     // 按名使用自定义目标：RUST_TARGET_PATH 指向 sysroot（按名时不需要 -Zjson-target-spec）。
     cmd.env("RUST_TARGET_PATH", &sysroot);
-    cmd.args(["-Z", "build-std=std,panic_abort"]);
+    // **按目标选择 build-std**（2026-12-22 修正）：
+    //
+    // - `-std` 兼容目标（os=linux）：上游 std 有对应 cfg 分支 ⇒ std,panic_abort；
+    // - **原生目标**（os=boruix）：std 对它没有任何 `cfg_select` 分支，
+    //   编 std 会满屏 `none of the predicates ... evaluated to true`。
+    //   这类程序（`boruix_std` 的 no_std 程序，如 rtld/init/shell）只能 core,alloc。
+    //
+    // 此前无条件用 std 是我为「公开流程接入 std」做的改动，代价是**打断了 no_std 路径**。
+    if used_std_target {
+        cmd.args(["-Z", "build-std=std,panic_abort"]);
+    } else {
+        cmd.args(["-Z", "build-std=core,alloc"]);
+    }
     cmd.arg("--config").arg(cfg);
     let Some((sub, tail)) = forwarded.split_first() else {
         die("缺少子命令（例如 `cargo boruix build`）");
